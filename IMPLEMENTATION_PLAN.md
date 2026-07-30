@@ -27,8 +27,12 @@
   - Typecheck, 20 unit tests, 10 Windows integration tests, 21 smoke assertions, package audit, and source/package load checks pass.
 - **Milestone 4 — Package trial:** completed 2026-07-30.
   - Verified package contents with `npm pack --dry-run` and installed/loaded the local package in an isolated Pi configuration directory.
-- **Milestone 5 — First release:** pending.
-  - GitHub repository metadata, Windows CI, and the tag-based provenance publishing workflow are configured. The release candidate is pushed to `takomine/pi-pwsh-native`, and Windows CI passes. npm authentication is complete and release metadata is prepared. The one-time interactive npm bootstrap publish, trusted-publisher setup, and `v0.1.0` tag remain. The final npm package name is `pi-pwsh-native`.
+- **Milestone 5 — First release:** completed 2026-07-30.
+  - Published `pi-pwsh-native@0.1.0` publicly on npm.
+  - Configured GitHub Actions as the npm trusted publisher for `publish.yml`.
+  - Created and validated tag `v0.1.0`; its release workflow passed and correctly skipped duplicate publication.
+  - Created the GitHub release and verified a pinned npm install in an isolated Pi configuration.
+  - Future version tags publish through tokenless GitHub OIDC with provenance.
 
 ## Instructions for the Next Chat
 

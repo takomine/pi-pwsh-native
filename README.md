@@ -1,5 +1,8 @@
 # pi-pwsh-native
 
+[![npm version](https://img.shields.io/npm/v/pi-pwsh-native.svg)](https://www.npmjs.com/package/pi-pwsh-native)
+[![CI](https://github.com/takomine/pi-pwsh-native/actions/workflows/ci.yml/badge.svg)](https://github.com/takomine/pi-pwsh-native/actions/workflows/ci.yml)
+
 Native PowerShell 7 tooling for the [Pi coding agent](https://pi.dev/) on Windows.
 
 `pi-pwsh-native` replaces Pi's model-callable `bash` tool with a tool named `pwsh` and routes interactive `!`/`!!` commands through the same verified PowerShell executable. It does not translate Bash syntax and does not silently fall back to another shell.
