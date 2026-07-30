@@ -134,14 +134,20 @@ windowsTest("runs Windows command shims such as npm.cmd without cmd fallback", a
 	assert.match(result.output.trim(), /^\d+\.\d+\.\d+/);
 });
 
-windowsTest("runs git, rg, and fd as native commands", async () => {
-	for (const [command, pattern] of [
-		["git --version", /^git version /],
-		["rg --version", /^ripgrep /],
-		["fd --version", /^fd /],
+windowsTest("runs installed native tools without shell fallback", async (t) => {
+	for (const [name, pattern, required] of [
+		["git", /^git version /, true],
+		["rg", /^ripgrep /, false],
+		["fd", /^fd /, false],
 	]) {
-		const result = await execute(command);
-		assert.equal(result.exitCode, 0, `${command}: ${result.output}`);
+		const probe = await execute(`if (Get-Command '${name}' -ErrorAction SilentlyContinue) { exit 0 } else { exit 127 }`);
+		if (probe.exitCode === 127 && !required) {
+			t.diagnostic(`${name} is not installed on this runner; optional native-tool check skipped`);
+			continue;
+		}
+		assert.equal(probe.exitCode, 0, `${name} should be installed`);
+		const result = await execute(`${name} --version`);
+		assert.equal(result.exitCode, 0, `${name} --version: ${result.output}`);
 		assert.match(result.output.trim(), pattern);
 	}
 });
