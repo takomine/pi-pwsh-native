@@ -1,144 +1,213 @@
-# pi-pwsh
+# pi-pwsh-native
 
-Route pi's shell, directory listing, and search tasks through PowerShell 7 (`pwsh`) on Windows.
+Native PowerShell 7 tooling for the [Pi coding agent](https://pi.dev/) on Windows.
 
-## Why
+`pi-pwsh-native` replaces Pi's model-callable `bash` tool with a tool named `pwsh` and routes interactive `!`/`!!` commands through the same verified PowerShell executable. It does not translate Bash syntax and does not silently fall back to another shell.
 
-- Windows has no reliable bash implementation (Git Bash hangs on background processes, path translation is flaky).
-- A tool named `bash` primes the model to emit POSIX syntax (`&&`, `grep`, `$VAR`), which fails under PowerShell.
+## Design
 
-This extension disables `bash`, `ls`, `find`, and `grep`, then registers a `pwsh` tool instead.
-
-## What it does
-
-- Registers a `pwsh` tool that **reuses pi's built-in bash tool definition** — tail truncation (last 2000 lines / 50KB), full output saved to a temp file, non-zero exit codes surfaced as tool errors, streaming preview, and the built-in renderer all come for free. Only the spawn layer is replaced.
-- Disables pi's built-in `ls`, `find`, and `grep` tools so filesystem discovery and search are routed through `pwsh`; prompt guidance prefers available cross-platform tools such as `rg` and `fd` and bounds native recursive cmdlets.
-- Spawns `pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command <cmd>`.
-- Lazily loads the background-job, PTY, and user-request PowerShell helpers only when their command names are referenced. Ordinary commands avoid parsing and initializing the helper scripts, substantially reducing per-call startup overhead.
-- Provides persistent ConPTY sessions through PowerShell functions (`Start-Pty`, `Get-PtyScreen`, `Send-PtyInput`, etc.) without adding another model tool; run `Get-PtyHelp` for the progressive reference.
-- Provides TUI-backed user request functions for input, confirmation, selection, masked secrets, and direct secret injection into a PTY; run `Get-PiRequestHelp` for the progressive reference.
-- Forces plain UTF-8 output without a BOM (non-ASCII output is not mangled, PowerShell formatting does not leak ANSI escapes, and piped native-command input is not prefixed with `EF BB BF`).
-- Defaults Python subprocesses to `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1`, and `PYTHONUNBUFFERED=1` so stdio and implicit text-file reads use UTF-8 and long-running logs stream promptly. Existing environment values are respected, and the defaults are scoped to processes launched by the tool.
-- Preserves real native exit codes: `pwsh -Command` would otherwise flatten them to 0/1, which breaks `rg` (1 = no match vs 2 = error) and `git diff --quiet`-style semantics. An exit-code epilogue restores them — identically for foreground commands and background jobs.
-- Auto-retries with `cmd /c` when a command fails with "not a valid Win32 application" (npm/yarn/pnpm are `.cmd` batch files on Windows). Skipped for commands rewritten to background jobs, where cmd's `&` semantics would be wrong.
-- Kills the whole process tree (`taskkill /T /F`) on timeout or abort — no orphaned `npm run dev` processes.
-- Does not hang when a launched/detached descendant inherits stdout or stderr: after the shell exits, a short output-idle grace captures trailing data without waiting forever for inherited handles to close.
-- No default timeout; the model can pass `timeout` (seconds) per call.
-- Probes [Windows Sudo](https://learn.microsoft.com/windows/advanced-settings/sudo/) once per session; when available in inline mode, the tool description tells the model it can prefix a command with `sudo` to run it as administrator (each call still requires the user to approve the UAC prompt).
-
-## Background jobs
-
-Every `pwsh` tool call spawns a fresh pwsh process, so native PowerShell jobs (`Start-Job`, the `&` background operator) **die when the tool call ends**. This extension fixes that from inside the shell — no extra tools:
-
-- Job-related commands lazily load `src/jobs.ps1`, which **overrides the job cmdlets** (`Start-Job`, `Get-Job`, `Receive-Job`, `Stop-Job`, `Remove-Job`, `Wait-Job`) with implementations backed by real detached OS processes. Pipeline forms work: `Get-Job | Stop-Job`, `Start-Job { npm run build } -Name build | Wait-Job | Receive-Job`.
-- Jobs are launched **detached via double-spawn**: a short-lived launcher process starts the job and exits immediately, breaking the parent chain that `taskkill /T` walks — aborting or timing out the tool call that started a job does **not** kill it. Jobs **inherit the calling session's full environment** (PATH, proxies, `VIRTUAL_ENV`, ...) through the launcher; `Start-Job -Environment @{ NAME = 'value' }` overrides or adds variables (stored in the job's wrap script under `%TEMP%\pi-pwsh-jobs` until `Remove-Job`).
-- A trailing ` &` (`npm run dev &`) is rewritten to `Start-Job` before execution, using PowerShell's own parser (`src/background.ts`) — strings, comments, the `& { }` call operator and `&&` are never mistaken for it. Only single-pipeline commands are rewritten; anything else runs as-is.
-- Job state lives in `%TEMP%\pi-pwsh-jobs\` (one `.meta.json` + log/exit/script files per job), so it **survives `/reload` and pi restarts** and is inspectable by hand.
-- `Receive-Job` consumes output like the native cmdlet (each read returns what arrived since the last one; `-Keep` re-reads, `-Tail N` peeks). Exit codes are captured (`Get-Job` shows `Completed`/`Failed` + `ExitCode`); `Stop-Job` kills the **whole process tree** (`taskkill /T /F`).
-- `Suspend-Job`/`Resume-Job`/`Debug-Job` throw actionable guidance. `Get-JobHelp` prints the full reference in the shell.
-
-## Interactive PTY sessions
-
-PTY sessions are owned by the running extension and backed by `node-pty`/Windows ConPTY. They remain alive across independent `pwsh` calls, while the model continues to use the same single `pwsh` tool.
-
-```powershell
-Get-PtyHelp                         # short overview and topic list
-Get-PtyHelp input                   # fetch one detailed topic
-
-Start-Pty -Command 'python' -Name py
-Get-PtyScreen -Name py
-Send-PtyInput -Name py -Text 'print(6 * 7)' -Enter
-Wait-Pty -Name py | Receive-Pty
-Stop-Pty -Name py | Remove-Pty
-```
-
-The PTY function group is `Start-Pty`, `Get-Pty`, `Receive-Pty`, `Get-PtyScreen`, `Send-PtyInput`, `Wait-Pty`, `Resize-Pty`, `Stop-Pty`, `Remove-Pty`, and `Get-PtyHelp`. `Receive-Pty` provides cleaned incremental output; `Get-PtyScreen` provides the current emulated viewport for applications that move the cursor or redraw existing lines.
-
-Unlike detached background jobs, PTYs are session-scoped: `/reload`, session replacement, and pi shutdown close them. Aborting or timing out an ordinary `pwsh` call does not stop an already-created PTY.
-
-## User requests
-
-User-request functions can block the current `pwsh` call while pi asks the user for information:
-
-```powershell
-Get-PiRequestHelp
-
-$name = Request-PiInput -Title 'Setup' -Prompt 'Display name'
-$ok = Request-PiConfirmation -Title 'Deploy' -Message 'Continue?'
-$region = Request-PiSelection -Title 'Region' -Options @('cn', 'us', 'eu')
-```
-
-For terminal logins, input can go directly from the TUI to a PTY without being returned to PowerShell or the model:
-
-```powershell
-Request-PiPtyInput -Name login -Prompt 'Password' -Secret -Enter
-```
-
-`Request-PiInput -Secret` uses a masked editor but returns plaintext to the current PowerShell process, so assign it immediately and never print it. `Request-PiPtyInput -Secret` is safer for PTY logins because only a submission acknowledgement is returned. Secret entry requires TUI mode; normal input, confirmation, and selection also work through pi's RPC UI.
-
-The helpers communicate with the extension over an authenticated, random, session-scoped named pipe. Pipe credentials are supplied only to helper calls and removed from the environment before the requested command runs.
+- Registers a real `pwsh` tool so models are prompted to write PowerShell, not POSIX shell syntax.
+- Reuses Pi's built-in shell tool definition for streaming previews, the standard renderer, non-zero exit handling, tail truncation (2,000 lines / 50 KB), and full-output temporary files.
+- Keeps Pi's dedicated `read`, `write`, `edit`, `ls`, `find`, and `grep` tools active by default. Dedicated tools avoid unnecessary PowerShell startup and usually produce more focused output.
+- Routes user-entered `!command` and `!!command` through PowerShell by default while preserving Pi's context-inclusion semantics.
+- Requires PowerShell 7 or newer. Windows PowerShell 5.1 and Bash are not fallbacks.
+- Resolves and uses an absolute `pwsh.exe` path for every command.
+- Uses an ASCII bootstrap plus base64-over-stdin source transport. This preserves Unicode and multiline source without Windows command-line length limitations.
+- Forces plain UTF-8 output without a BOM and preserves native executable exit codes.
+- Kills the full process tree on timeout or cancellation.
+- Has no runtime dependencies, native install scripts, telemetry, or network calls.
 
 ## Requirements
 
-- PowerShell 7+ (`pwsh` on `PATH`). There is **no fallback**: if `pwsh` is not found, the extension shows an error notification and leaves the built-in `bash` tool active.
-- Windows 10 version 1809 or newer for ConPTY-backed interactive sessions. `node-pty` is installed as a runtime dependency; package managers that gate dependency install scripts must allow its trusted native install script.
+- Windows
+- PowerShell 7+
+- Pi with extension support
+
+The initial implementation is developed and tested against:
+
+- Pi `0.83.0`
+- PowerShell `7.6.4`
 
 ## Installation
 
-With pi:
-
-```bash
-pi install npm:@4fu/pi-pwsh
-```
-
-Or try it for a single run without installing:
-
-```bash
-pi -e npm:@4fu/pi-pwsh
-```
-
-### From source
-
-Symlink or copy into pi's extensions directory:
+After the first npm release:
 
 ```powershell
-New-Item -ItemType Junction -Path "$HOME\.pi\agent\extensions\pi-pwsh" -Target "<this-repo>"
+pi install npm:pi-pwsh-native@0.1.0
 ```
 
-Or add the path to `~/.pi/agent/settings.json`:
+Until then, install the public GitHub package directly:
+
+```powershell
+pi install git:github.com/takomine/pi-pwsh-native
+```
+
+## Try from source
+
+```powershell
+Set-Location D:\pi\pi-pwsh-native
+npm install --ignore-scripts
+pi -e .\src\index.ts
+```
+
+For global development use, add the source path to `~/.pi/agent/settings.json`:
 
 ```json
 {
-  "extensions": ["C:/path/to/pi-pwsh"]
+  "extensions": [
+    "D:/pi/pi-pwsh-native/src/index.ts"
+  ]
 }
 ```
 
-Run `npm install` once in this directory, then `/reload` in pi.
+Restart Pi or run `/reload` after changing extension code or configuration.
+
+The final npm package name is `pi-pwsh-native`. The package remains marked `private` until release provenance is configured and publication is explicitly approved. Do not remove that guard without a release review.
+
+## Tool behavior
+
+With the default configuration:
+
+- `bash` is inactive.
+- `pwsh` is active.
+- `ls`, `find`, and `grep` remain active.
+- Existing tools from other extensions remain active.
+- `!` and `!!` execute through the selected PowerShell 7 runtime.
+
+Example model commands:
+
+```powershell
+Get-ChildItem
+$env:NODE_ENV = 'test'; npm test
+rg --glob '*.ts' 'createFileRoute' src
+fd --extension ts . src
+```
+
+PowerShell syntax is not translated. A Bash-only command fails visibly so the model can correct it.
+
+## Configuration
+
+The global configuration file is:
+
+```text
+~/.pi/agent/pwsh-native.json
+```
+
+Example:
+
+```json
+{
+  "executable": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+  "loadProfile": false,
+  "executionPolicy": null,
+  "replaceUserBash": true,
+  "preserveDiscoveryTools": true,
+  "strictMode": false,
+  "pythonUtf8": true,
+  "pythonUnbuffered": true,
+  "elevationGuidance": false
+}
+```
+
+All fields are optional. Unknown fields and malformed values are rejected rather than ignored.
+
+| Field | Default | Meaning |
+|---|---:|---|
+| `executable` | `"auto"` | `"auto"` or an absolute path to PowerShell 7 `pwsh.exe` |
+| `loadProfile` | `false` | Load the user's PowerShell profile instead of passing `-NoProfile` |
+| `executionPolicy` | `null` | Optional explicit process execution policy; no override is passed by default |
+| `replaceUserBash` | `true` | Route Pi's `!` and `!!` commands through PowerShell |
+| `preserveDiscoveryTools` | `true` | Keep Pi's `ls`, `find`, and `grep` tools active |
+| `strictMode` | `false` | Set `$ErrorActionPreference = 'Stop'` for each command |
+| `pythonUtf8` | `true` | Default `PYTHONIOENCODING=utf-8` and `PYTHONUTF8=1` when unset |
+| `pythonUnbuffered` | `true` | Default `PYTHONUNBUFFERED=1` when unset |
+| `elevationGuidance` | `false` | Allow elevation-related prompt guidance; never auto-elevates |
+
+Supported explicit execution policies are `AllSigned`, `Bypass`, `Default`, `RemoteSigned`, `Restricted`, `Undefined`, and `Unrestricted`. `Bypass` is accepted only as an explicit user choice.
+
+### Environment overrides
+
+Environment variables override file values:
+
+- `PI_PWSH_NATIVE_CONFIG` — alternate configuration file path
+- `PI_PWSH_NATIVE_EXECUTABLE`
+- `PI_PWSH_NATIVE_LOAD_PROFILE`
+- `PI_PWSH_NATIVE_EXECUTION_POLICY`
+- `PI_PWSH_NATIVE_REPLACE_USER_BASH`
+- `PI_PWSH_NATIVE_PRESERVE_DISCOVERY_TOOLS`
+- `PI_PWSH_NATIVE_STRICT`
+- `PI_PWSH_NATIVE_PYTHON_UTF8`
+- `PI_PWSH_NATIVE_PYTHON_UNBUFFERED`
+- `PI_PWSH_NATIVE_ELEVATION_GUIDANCE`
+
+Boolean environment values accept `true/false`, `1/0`, `yes/no`, or `on/off`.
+
+## Runtime resolution
+
+When `executable` is `"auto"`, resolution checks:
+
+1. `pwsh.exe` found by `where.exe`.
+2. `C:\Program Files\PowerShell\7\pwsh.exe`.
+
+Each candidate is started and its version is verified. The selected absolute path is retained for all model and user commands.
+
+If an explicit executable is invalid, the extension reports that exact failure and does not try another shell. If setup fails, the model's Bash tool is disabled and manual shell commands return an actionable error.
+
+## Environment and exit codes
+
+Model tool calls retain Pi's session environment, including:
+
+- `PI_SESSION_ID`
+- `PI_SESSION_FILE`
+- `PI_PROVIDER`
+- `PI_MODEL`
+- `PI_REASONING_LEVEL`
+
+Manual `!`/`!!` commands follow Pi's documented user-command environment behavior.
+
+The command epilogue preserves `$LASTEXITCODE` when a native program ran. Commands that only use PowerShell map `$?` to exit code `0` or `1`.
+
+## Timeouts and cancellation
+
+There is no default timeout. The model can supply a timeout in seconds for a `pwsh` call. Timeout and Pi cancellation both invoke `taskkill.exe /T /F` for the spawned process, preventing common child-process leaks from tools such as `npm` and development servers.
+
+Persistent background jobs and interactive PTYs are intentionally outside the core package. Use an external terminal for long-running interactive processes until separately reviewed companion functionality is available.
 
 ## Development
 
 ```powershell
-npm install
+npm install --ignore-scripts
 npm run typecheck
+npm test
+npm run test:windows
+npm run smoke
+npm run check
 ```
 
-Tests:
+Test coverage includes configuration, runtime selection, tool activation, Unicode, multiline/long source transport, native exit codes, `.cmd` execution, timeout, cancellation, inherited stdio handles, and process-tree cleanup.
 
-```powershell
-# Runtime defaults (UTF-8 without BOM, plain errors, Python environment)
-node scripts/smoke-runtime.mjs
-# Job prelude end-to-end (each case is a fresh pwsh process, like a real tool call)
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-jobs.ps1
-# Trailing-& interception (PowerShell parser based)
-node scripts/smoke-background.mjs
-# Foreground exit-code fidelity (native codes survive the pwsh -Command flattening)
-node scripts/smoke-exitcode.mjs
-# PTY + named-pipe helpers (cross-call lifecycle, screen, input, TUI requests)
-npm run test:pty
-# Timeout/abort settlement and inherited-stdio descendants
-npm run test:timeout
-```
+## Security
 
-## License
+Pi extensions execute with the user's full permissions. Review source before installation.
 
-MIT
+This package:
+
+- does not make network requests;
+- does not collect telemetry;
+- does not auto-elevate;
+- does not override execution policy by default;
+- does not silently retry through `cmd.exe`, Bash, or PowerShell 5.1;
+- does not have runtime dependencies or install scripts;
+- does not accumulate unbounded shell output outside Pi's standard bounded output pipeline.
+
+## Limitations
+
+- Windows-only in the initial release.
+- Each command starts a fresh PowerShell process for isolation and predictable state.
+- PowerShell profiles are disabled by default.
+- Background-job emulation and PTY helpers from the upstream project are not included in the lean core.
+- Competing shell-adapter extensions should not be enabled simultaneously.
+
+## Attribution
+
+This project derives from [`@4fu/pi-pwsh`](https://github.com/4fuu/pi-pwsh), licensed under MIT. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`LICENSE`](LICENSE).

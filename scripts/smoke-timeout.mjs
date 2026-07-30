@@ -1,9 +1,9 @@
-// Smoke tests for timeout/abort settlement and inherited stdio handling in src/spawn.ts.
+// Smoke tests for timeout/abort settlement and inherited stdio handling.
 // Run: node scripts/smoke-timeout.mjs   (Node >= 22.6, type stripping)
 import { spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-import { spawnAndStream } from "../src/spawn.ts";
+import { spawnAndStream } from "../src/process.ts";
 
 if (process.platform !== "win32") {
 	console.log("SKIP [spawn-timeout] Windows-only process-tree semantics");

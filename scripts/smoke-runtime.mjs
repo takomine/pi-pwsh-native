@@ -1,8 +1,16 @@
-// Smoke test for the runtime baseline in src/spawn.ts.
-// Run: node scripts/smoke-runtime.mjs   (Node >= 22.6, type stripping)
+// Windows integration smoke tests for UTF-8 and environment behavior.
 import { spawnSync } from "node:child_process";
-import { createRuntimeEnv, EXIT_EPILOGUE, UTF8_PREFIX } from "../src/spawn.ts";
+import { DEFAULT_CONFIG } from "../src/config.ts";
+import { createRuntimeEnvironment } from "../src/operations.ts";
+import { buildPowerShellArguments, buildPowerShellSource } from "../src/powershell-source.ts";
+import { resolvePowerShellRuntime } from "../src/runtime.ts";
 
+if (process.platform !== "win32") {
+	console.log("SKIP [runtime] Windows-only");
+	process.exit(0);
+}
+
+const runtime = resolvePowerShellRuntime(DEFAULT_CONFIG);
 const PYTHON_DEFAULTS = {
 	PYTHONIOENCODING: "utf-8",
 	PYTHONUTF8: "1",
@@ -13,18 +21,16 @@ function withoutEnvKeys(env, names) {
 	const blocked = new Set(names.map((name) => name.toUpperCase()));
 	return Object.fromEntries(Object.entries(env).filter(([name]) => !blocked.has(name.toUpperCase())));
 }
-
 function getEnv(env, name) {
 	const match = Object.keys(env).find((key) => key.toUpperCase() === name.toUpperCase());
 	return match === undefined ? undefined : env[match];
 }
-
 function run(command, env) {
-	return spawnSync(
-		"pwsh",
-		["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${UTF8_PREFIX}${command}${EXIT_EPILOGUE}`],
-		{ encoding: "utf8", env },
-	);
+	return spawnSync(runtime.executable, buildPowerShellArguments(DEFAULT_CONFIG), {
+		encoding: "utf8",
+		env,
+		input: Buffer.from(buildPowerShellSource(command, DEFAULT_CONFIG), "utf8").toString("base64"),
+	});
 }
 
 let pass = 0;
@@ -40,12 +46,12 @@ function check(label, condition, detail = "") {
 }
 
 const cleanBase = withoutEnvKeys(process.env, Object.keys(PYTHON_DEFAULTS));
-const runtimeEnv = createRuntimeEnv({}, cleanBase);
+const runtimeEnv = createRuntimeEnvironment(DEFAULT_CONFIG, cleanBase);
 for (const [name, expected] of Object.entries(PYTHON_DEFAULTS)) {
 	check(`default-${name.toLowerCase()}`, getEnv(runtimeEnv, name) === expected, `got ${getEnv(runtimeEnv, name)}`);
 }
 
-const explicitEnv = createRuntimeEnv({}, { ...cleanBase, PYTHONUTF8: "0" });
+const explicitEnv = createRuntimeEnvironment(DEFAULT_CONFIG, { ...cleanBase, PYTHONUTF8: "0" });
 check("preserve-explicit-python-env", getEnv(explicitEnv, "PYTHONUTF8") === "0");
 
 const envResult = run(
@@ -77,21 +83,13 @@ check(
 	JSON.stringify(errorOutput),
 );
 
-const pythonProbe = spawnSync("python", ["--version"], { encoding: "utf8", env: runtimeEnv });
-if (!pythonProbe.error && pythonProbe.status === 0) {
-	const pythonResult = run(
-		`python -c "import sys; print(sys.stdout.encoding); print(sys.flags.utf8_mode); print(int(sys.stdout.write_through)); print('中文 ✓')"`,
-		runtimeEnv,
-	);
-	const output = pythonResult.stdout.trim();
-	check(
-		"python-utf8-and-unbuffered",
-		pythonResult.status === 0 && /^utf-8\r?\n1\r?\n1\r?\n中文 ✓$/i.test(output),
-		`${pythonResult.stdout}${pythonResult.stderr}`.trim(),
-	);
-} else {
-	console.log("SKIP [python-utf8-and-unbuffered] python not available");
-}
+const unicodeResult = run("Write-Output '中文 ✓ 🚀'", runtimeEnv);
+check(
+	"unicode-round-trip",
+	unicodeResult.status === 0 && unicodeResult.stdout.trim() === "中文 ✓ 🚀",
+	`${unicodeResult.stdout}${unicodeResult.stderr}`.trim(),
+);
 
-console.log(`\n=== ${pass} passed, ${fail} failed ===`);
+console.log(`\nPowerShell ${runtime.version}: ${runtime.executable}`);
+console.log(`=== ${pass} passed, ${fail} failed ===`);
 process.exit(fail > 0 ? 1 : 0);

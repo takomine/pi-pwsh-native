@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to this project will be documented here.
+
+## 0.1.0 — Unreleased
+
+### Added
+
+- Native model-callable `pwsh` tool built on Pi's standard shell tool definition.
+- PowerShell routing for interactive `!` and `!!` commands.
+- Strict global JSON configuration with environment overrides.
+- Verified PowerShell 7 runtime discovery using an absolute executable path.
+- UTF-8, multiline, and long-command transport using base64 source over stdin.
+- Native exit-code preservation and PowerShell cmdlet failure mapping.
+- Full Windows process-tree termination for timeout and cancellation.
+- Python UTF-8 and unbuffered environment defaults that preserve explicit user values.
+- Unit, Windows integration, runtime, exit-code, timeout, and cancellation tests.
+- Upstream provenance and MIT attribution documentation.
+
+### Changed from @4fu/pi-pwsh 0.6.2
+
+- Preserve Pi's dedicated `ls`, `find`, and `grep` tools by default.
+- Use the resolved absolute `pwsh.exe` path for all foreground commands.
+- Do not pass `-ExecutionPolicy Bypass` unless explicitly configured.
+- Do not probe or advertise elevation by default.
+- Do not translate or retry PowerShell source through `cmd.exe`.
+- Fail without silently restoring Bash when PowerShell setup is invalid.
+
+### Removed from the lean core
+
+- Detached background-job emulation.
+- Background-operator rewriting.
+- ConPTY sessions and `node-pty`.
+- Named-pipe RPC and PowerShell-to-TUI request helpers.
+- Runtime dependencies and native install scripts.
