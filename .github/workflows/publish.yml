@@ -30,13 +30,23 @@ jobs:
           if ($private -eq "true") {
             throw "package.json is still private; release approval is required"
           }
+      - name: Check whether version already exists
+        id: version
+        shell: pwsh
+        run: |
+          $name = node -p "require('./package.json').name"
+          $version = node -p "require('./package.json').version"
+          npm view "$name@$version" version *> $null
+          if ($LASTEXITCODE -eq 0) {
+            "exists=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "exists=false" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run smoke
       - run: npm audit
       - name: Publish to npm
+        if: steps.version.outputs.exists != 'true'
         run: npm publish --access public --provenance
-        env:
-          # Required only for the first publish. After configuring npm trusted
-          # publishing for this workflow, remove the repository secret.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -30,13 +30,13 @@ The initial implementation is developed and tested against:
 
 ## Installation
 
-After the first npm release:
+Install the pinned npm release:
 
 ```powershell
 pi install npm:pi-pwsh-native@0.1.0
 ```
 
-Until then, install the public GitHub package directly:
+Alternatively, install the public GitHub package directly:
 
 ```powershell
 pi install git:github.com/takomine/pi-pwsh-native
@@ -62,7 +62,7 @@ For global development use, add the source path to `~/.pi/agent/settings.json`:
 
 Restart Pi or run `/reload` after changing extension code or configuration.
 
-The final npm package name is `pi-pwsh-native`. The package remains marked `private` until release provenance is configured and publication is explicitly approved. Do not remove that guard without a release review.
+The npm package name is `pi-pwsh-native`. Releases are validated by Windows CI and published from version tags after the initial package bootstrap.
 
 ## Tool behavior
 
