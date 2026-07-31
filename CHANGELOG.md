@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented here.
 
+## 0.1.2 — 2026-07-30
+
+### Added
+
+- `pi` npm keyword for broader package-gallery discoverability.
+- README comparison with the audited `@4fu/pi-pwsh@0.6.2` baseline.
+
 ## 0.1.1 — 2026-07-30
 
 ### Added

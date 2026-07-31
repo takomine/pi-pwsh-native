@@ -7,6 +7,29 @@ Native PowerShell 7 tooling for the [Pi coding agent](https://pi.dev/) on Window
 
 `pi-pwsh-native` replaces Pi's model-callable `bash` tool with a tool named `pwsh` and routes interactive `!`/`!!` commands through the same verified PowerShell executable. It does not translate Bash syntax and does not silently fall back to another shell.
 
+![PowerShell 7 preview](https://raw.githubusercontent.com/takomine/pi-pwsh-native/main/public/img.png)
+
+## How this differs from `@4fu/pi-pwsh`
+
+This package derives from [`@4fu/pi-pwsh`](https://github.com/4fuu/pi-pwsh), but it is a deliberately leaner shell replacement rather than a drop-in feature superset. The comparison below is against the audited upstream baseline, `@4fu/pi-pwsh@0.6.2`.
+
+| Area | `pi-pwsh-native` | `@4fu/pi-pwsh@0.6.2` |
+|---|---|---|
+| Primary focus | Predictable, dependency-free foreground PowerShell execution | Feature-rich PowerShell execution with persistent jobs and interactive sessions |
+| Model shell tool | Replaces `bash` with `pwsh` | Replaces `bash` with `pwsh` |
+| Pi discovery tools | Preserves `ls`, `find`, and `grep` by default | Disables `ls`, `find`, and `grep` in favor of PowerShell |
+| Interactive `!` / `!!` | Routes both through the verified PowerShell runtime | Does not replace Pi's `user_bash` handling |
+| PowerShell executable | Resolves, verifies, and retains an absolute PowerShell 7 path | Probes PowerShell 7, while foreground execution invokes `pwsh` by name |
+| Execution policy | No override by default; `Bypass` must be explicitly configured | Passes `-ExecutionPolicy Bypass` |
+| Command transport | UTF-8 base64 source over stdin, avoiding Windows command-line limits | Injected source passed through `-Command` |
+| `.cmd` fallback | No retry through `cmd.exe` | Can retry failed direct command-shim execution through `cmd /c` |
+| Background jobs and PTYs | Intentionally omitted from the lean core | Includes detached jobs, ConPTY sessions, and user-request helpers |
+| Runtime dependencies | None | Uses `node-pty` and `@xterm/headless` |
+| Configuration | Strict JSON configuration plus environment overrides | Primarily opinionated built-in behavior |
+| Missing/invalid PowerShell | Fails visibly without silently restoring Bash | Leaves the built-in Bash tool active when PowerShell is unavailable |
+
+Choose `pi-pwsh-native` when you want a small, auditable PowerShell 7 replacement with dedicated Pi file/search tools left intact. Choose `@4fu/pi-pwsh` when persistent background jobs, PTYs, and its interactive helper layer are more important. Do not enable competing shell-adapter extensions simultaneously.
+
 ## Design
 
 - Registers a real `pwsh` tool so models are prompted to write PowerShell, not POSIX shell syntax.
@@ -36,7 +59,7 @@ The initial implementation is developed and tested against:
 Install the pinned npm release:
 
 ```powershell
-pi install npm:pi-pwsh-native@0.1.1
+pi install npm:pi-pwsh-native@0.1.2
 ```
 
 Alternatively, install the public GitHub package directly:
