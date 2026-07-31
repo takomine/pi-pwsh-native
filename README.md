@@ -36,7 +36,7 @@ The initial implementation is developed and tested against:
 Install the pinned npm release:
 
 ```powershell
-pi install npm:pi-pwsh-native@0.1.0
+pi install npm:pi-pwsh-native@0.1.1
 ```
 
 Alternatively, install the public GitHub package directly:

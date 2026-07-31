@@ -1,6 +1,6 @@
 {
   "name": "pi-pwsh-native",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Native PowerShell 7 tooling for the Pi coding agent on Windows",
   "license": "MIT",
   "author": "Tako (https://github.com/takomine)",
@@ -31,6 +31,7 @@
   ],
   "files": [
     "src",
+    "public",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
@@ -39,7 +40,8 @@
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/takomine/pi-pwsh-native/main/public/img.png"
   },
   "scripts": {
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
