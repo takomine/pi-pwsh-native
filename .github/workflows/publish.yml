@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -50,3 +50,12 @@ jobs:
       - name: Publish to npm
         if: steps.version.outputs.exists != 'true'
         run: npm publish --access public --provenance
+      - name: Create GitHub release
+        shell: pwsh
+        run: |
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "${{ github.ref_name }}" --title "pi-pwsh-native ${{ github.ref_name }}" --generate-notes
+          }
+        env:
+          GH_TOKEN: ${{ github.token }}
