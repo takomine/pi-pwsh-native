@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented here.
 
+## Unreleased
+
+### Fixed
+
+- Respect the final PowerShell command's success state instead of allowing a stale native `$LASTEXITCODE` to override it.
+
+### Changed
+
+- Reduced recurring model prompt overhead by shortening the shell description and consolidating PowerShell guidance.
+- Deferred PowerShell runtime probing until a session starts, avoiding unnecessary subprocesses in Pi invocations that only load extensions.
+- Declared the supported Pi and Node.js version ranges explicitly.
+- Added minimum/latest Pi compatibility coverage and prompt-budget regression tests.
+
 ## 0.1.2 — 2026-07-30
 
 ### Added

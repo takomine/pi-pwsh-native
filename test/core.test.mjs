@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_CONFIG } from "../src/config.ts";
-import { selectActiveTools } from "../src/index.ts";
+import {
+	createPromptGuidelines,
+	PWSH_TOOL_DESCRIPTION,
+	selectActiveTools,
+} from "../src/index.ts";
 import { createRuntimeEnvironment } from "../src/operations.ts";
 import { buildPowerShellArguments, buildPowerShellSource, EXIT_EPILOGUE, SOURCE_BOOTSTRAP } from "../src/powershell-source.ts";
 
@@ -22,6 +26,14 @@ test("tool selection can explicitly disable discovery tools", () => {
 test("unavailable runtime leaves no shell tool", () => {
 	const result = selectActiveTools(["read", "bash", "pwsh", "grep"], true, false);
 	assert.deepEqual(result, ["read", "grep"]);
+});
+
+test("model-facing shell metadata stays within its prompt budget", () => {
+	const guidelines = createPromptGuidelines(config());
+	assert.ok(PWSH_TOOL_DESCRIPTION.length <= 180);
+	assert.ok(guidelines.join("\n").length <= 400);
+	assert.doesNotMatch(PWSH_TOOL_DESCRIPTION, /pwsh\.exe|Program Files|WindowsApps/i);
+	for (const guideline of guidelines) assert.match(guideline, /pwsh/i);
 });
 
 test("PowerShell arguments omit profile and execution-policy override by default", () => {

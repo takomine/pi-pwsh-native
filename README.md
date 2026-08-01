@@ -47,7 +47,8 @@ Choose `pi-pwsh-native` when you want a small, auditable PowerShell 7 replacemen
 
 - Windows
 - PowerShell 7+
-- Pi with extension support
+- Node.js 22.19 or newer
+- Pi 0.83.0 or newer (before 1.0)
 
 The initial implementation is developed and tested against:
 

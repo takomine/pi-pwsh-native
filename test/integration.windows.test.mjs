@@ -98,9 +98,21 @@ windowsTest("executes Unicode and multiline PowerShell through stdin", async () 
 	assert.equal(result.output.trim(), "中文 ✓ 🚀");
 });
 
-windowsTest("preserves native exit codes", async () => {
+windowsTest("preserves a final native command's exit code", async () => {
 	const result = await execute("cmd /c exit 7");
 	assert.equal(result.exitCode, 7);
+});
+
+windowsTest("a successful final command overrides a stale native failure", async () => {
+	const result = await execute("cmd /c exit 7; Write-Output recovered");
+	assert.equal(result.exitCode, 0);
+	assert.equal(result.output.trim(), "recovered");
+});
+
+windowsTest("a final cmdlet failure overrides a stale native success", async () => {
+	const result = await execute("cmd /c exit 0; Get-Item C:\\definitely-missing-pi-pwsh-native");
+	assert.equal(result.exitCode, 1);
+	assert.match(result.output, /definitely-missing-pi-pwsh-native/);
 });
 
 windowsTest("maps a cmdlet failure to exit code 1", async () => {

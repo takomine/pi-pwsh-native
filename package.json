@@ -20,7 +20,7 @@
     "win32"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.19.0"
   },
   "keywords": [
     "pi-package",
@@ -55,7 +55,7 @@
     "smoke": "npm run test:runtime && npm run test:exitcode && npm run test:timeout"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": ">=0.83.0 <1.0.0"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^0.83.0",

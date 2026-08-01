@@ -11,15 +11,29 @@ permissions:
 
 jobs:
   test:
+    name: Node ${{ matrix.node-version }} / Pi ${{ matrix.pi-version }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node-version: "22.19.0"
+            pi-version: "0.83.0"
+          - node-version: "24"
+            pi-version: "latest"
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: ${{ matrix.node-version }}
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - name: Select Pi compatibility target
+        shell: pwsh
+        run: npm install --no-save --ignore-scripts "@earendil-works/pi-coding-agent@$env:PI_VERSION"
+        env:
+          PI_VERSION: ${{ matrix.pi-version }}
       - run: npm run check
       - run: npm run smoke
       - run: npm audit

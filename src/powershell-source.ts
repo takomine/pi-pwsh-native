@@ -10,15 +10,16 @@ export const UTF8_PREFIX = [
 ].join("; ") + "; ";
 
 /**
- * Preserve a native program's real exit code. If no native program set
- * LASTEXITCODE, map PowerShell's success state to 0/1.
+ * Report the final command's status. A successful final command wins over a
+ * stale LASTEXITCODE; a failed final native command retains its real code;
+ * other PowerShell failures map to 1.
  *
  * The leading newline detaches the epilogue from a trailing line comment. The
  * leading semicolon also prevents a trailing backtick from joining the
  * epilogue to the user's final command.
  */
 export const EXIT_EPILOGUE =
-	"\n; $__pi_ok = $?; if ($null -ne $global:LASTEXITCODE) { exit $global:LASTEXITCODE } else { exit ($__pi_ok ? 0 : 1) }";
+	"\n; $__pi_ok = $?; if ($__pi_ok) { exit 0 } elseif ($null -ne $global:LASTEXITCODE -and $global:LASTEXITCODE -ne 0) { exit $global:LASTEXITCODE } else { exit 1 }";
 
 export function buildPowerShellSource(command: string, config: PwshNativeConfig): string {
 	const strict = config.strictMode ? "$ErrorActionPreference = 'Stop'; " : "";

@@ -27,11 +27,17 @@ export function selectActiveTools(
 	return [...new Set(selected)];
 }
 
-function toolDescription(runtime: PowerShellRuntime, config: PwshNativeConfig): string {
-	const elevation = config.elevationGuidance
-		? " Elevation guidance is enabled, but elevate only after an explicit user request."
-		: " Do not elevate unless the user explicitly requests it.";
-	return `Execute a native PowerShell 7 command on Windows with PowerShell ${runtime.version} (${runtime.executable}). Returns stdout and stderr. Output is truncated to the last 2000 lines or 50KB, whichever is reached first; full truncated output is saved to a temporary file. Commands have no default timeout; set timeout in seconds when needed.${elevation}`;
+export const PWSH_TOOL_DESCRIPTION =
+	"Execute native PowerShell 7 on Windows. Output is tail-truncated to 2,000 lines or 50 KB; full output is saved to a temporary file. Optional timeout is in seconds.";
+
+export function createPromptGuidelines(config: PwshNativeConfig): string[] {
+	return [
+		"Use pwsh only when a shell is needed; use native PowerShell syntax and $env:NAME for environment variables.",
+		"Prefer dedicated file and search tools over pwsh; otherwise bound recursive output and prefer rg or fd when available.",
+		config.elevationGuidance
+			? "In pwsh, elevation guidance is enabled, but elevate only after an explicit user request."
+			: "Do not elevate from pwsh unless the user explicitly requests it.",
+	];
 }
 
 function unavailableUserCommand(reason: string) {
@@ -55,51 +61,51 @@ export default function piPwshNative(pi: ExtensionAPI): void {
 
 	let config: PwshNativeConfig | undefined;
 	let runtime: PowerShellRuntime | undefined;
+	let operations: ReturnType<typeof createPowerShellOperations> | undefined;
 	let setupError: string | undefined;
 	try {
 		config = loadConfig({ agentDir: getAgentDir() }).config;
-		runtime = resolvePowerShellRuntime(config);
 	} catch (error) {
 		setupError = errorMessage(error);
 	}
 
-	if (setupError || !config || !runtime) {
-		const reason = setupError ?? "unknown setup failure";
-		pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", (_event, ctx) => {
+		if (!setupError && config && !runtime) {
+			try {
+				runtime = resolvePowerShellRuntime(config);
+				operations = createPowerShellOperations(runtime, config);
+			} catch (error) {
+				setupError = errorMessage(error);
+			}
+		}
+
+		if (setupError || !config || !runtime || !operations) {
+			const reason = setupError ?? "unknown setup failure";
 			pi.setActiveTools(selectActiveTools(pi.getActiveTools(), true, false));
 			ctx.ui.notify(`pi-pwsh-native: ${reason} Bash was disabled; no shell fallback was activated.`, "error");
-		});
-		pi.on("user_bash", () => unavailableUserCommand(reason));
-		return;
-	}
+			return;
+		}
 
-	const resolvedConfig = config;
-	const resolvedRuntime = runtime;
-	const operations = createPowerShellOperations(resolvedRuntime, resolvedConfig);
-
-	pi.on("session_start", (_event, ctx) => {
 		const definition = createBashToolDefinition(ctx.cwd, { operations });
 		pi.registerTool({
 			...definition,
 			name: "pwsh",
 			label: "pwsh",
-			description: toolDescription(resolvedRuntime, resolvedConfig),
-			promptSnippet: "Execute native PowerShell 7 commands on Windows",
-			promptGuidelines: [
-				"Use pwsh only when a shell is needed; write native PowerShell syntax and avoid Bash-only syntax or implicit Bash translation.",
-				"Prefer read, write, edit, ls, find, and grep over pwsh when a dedicated tool can complete the task more directly.",
-				"In pwsh, use $env:NAME for environment variables; single quotes are literal, double quotes interpolate, and the backtick is the escape character.",
-				"Prefer bounded rg or fd commands for repository search; tightly bound recursive Get-ChildItem and Select-String operations.",
-				"Do not elevate pwsh commands unless the user explicitly requests elevation.",
-				"Inspect PI_* environment variables in pwsh when current Pi model or session metadata is needed.",
-			],
+			description: PWSH_TOOL_DESCRIPTION,
+			promptSnippet: "Execute native PowerShell 7 commands",
+			promptGuidelines: createPromptGuidelines(config),
 		});
 		pi.setActiveTools(
-			selectActiveTools(pi.getActiveTools(), resolvedConfig.preserveDiscoveryTools, true),
+			selectActiveTools(pi.getActiveTools(), config.preserveDiscoveryTools, true),
 		);
 	});
 
-	if (resolvedConfig.replaceUserBash) {
-		pi.on("user_bash", () => ({ operations }));
+	const replaceUserBash = config?.replaceUserBash ?? true;
+	if (replaceUserBash) {
+		pi.on("user_bash", () =>
+			operations
+				? { operations }
+				: unavailableUserCommand(setupError ?? "PowerShell has not been initialized"),
+		);
 	}
 }
