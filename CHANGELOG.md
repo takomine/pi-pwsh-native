@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented here.
 
+## 0.1.4 — 2026-08-15
+
+### Fixed
+
+- Bound post-exit stdio collection so a continuously writing detached descendant cannot keep a completed command open indefinitely.
+
+### Changed
+
+- Updated the Pi development dependency to `0.84.2` and refreshed the lockfile with no known audit vulnerabilities.
+- Split minimum/latest Pi compatibility testing from security and package validation.
+- Excluded the gallery preview image from the npm tarball, reducing the compressed package size from about 1.48 MB to about 14 KB.
+
+### Added
+
+- Added regression coverage for continuous output from an orphaned process with inherited stdio handles.
+- Added CI assertions for required and excluded npm package contents.
+
 ## 0.1.3 — 2026-08-01
 
 ### Fixed

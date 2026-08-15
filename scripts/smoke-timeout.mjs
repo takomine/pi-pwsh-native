@@ -123,6 +123,24 @@ child.on("message", (message) => {
 	);
 }
 
+// A detached descendant that continuously writes through inherited handles
+// must not keep a command open forever after its parent has exited.
+{
+	const childCode = 'setInterval(() => process.stdout.write("orphan-output\\n"), 20);';
+	const run = await runNode(inheritedChild('console.log("parent-finished");', childCode));
+	stopProcess(extractPid(run.output, "DESCENDANT_PID"));
+	check(
+		"continuous-orphan-output-has-hard-deadline",
+		!run.error &&
+			run.result?.exitCode === 0 &&
+			run.output.includes("parent-finished") &&
+			run.output.includes("orphan-output") &&
+			run.elapsedMs >= 800 &&
+			run.elapsedMs < 2000,
+		`${run.error ?? `exit=${run.result?.exitCode}`} elapsed=${Math.round(run.elapsedMs)}ms outputLength=${run.output.length}`,
+	);
+}
+
 // A genuinely running process must be killed and the timeout error surfaced
 // promptly, independently of stdio "close" timing.
 {

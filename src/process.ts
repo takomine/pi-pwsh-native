@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 const EXIT_STDIO_GRACE_MS = 100;
+const EXIT_STDIO_MAX_GRACE_MS = 1_000;
 
 export interface SpawnOptions {
 	onData: (data: Buffer) => void;
@@ -53,11 +54,13 @@ function waitForChildProcess(child: ChildProcess): Promise<number | null> {
 		let exited = false;
 		let exitCode: number | null = null;
 		let postExitTimer: NodeJS.Timeout | undefined;
+		let postExitDeadline: NodeJS.Timeout | undefined;
 		let stdoutEnded = child.stdout === null;
 		let stderrEnded = child.stderr === null;
 
 		const cleanup = () => {
 			if (postExitTimer) clearTimeout(postExitTimer);
+			if (postExitDeadline) clearTimeout(postExitDeadline);
 			child.removeListener("error", onError);
 			child.removeListener("exit", onExit);
 			child.removeListener("close", onClose);
@@ -102,7 +105,13 @@ function waitForChildProcess(child: ChildProcess): Promise<number | null> {
 			exited = true;
 			exitCode = code;
 			maybeFinish();
-			if (!settled) armGrace();
+			if (!settled) {
+				armGrace();
+				// A descendant can inherit the pipes and write forever after its
+				// parent exits. Preserve a short active tail, but never let that
+				// keep a completed command open indefinitely.
+				postExitDeadline = setTimeout(() => finish(exitCode), EXIT_STDIO_MAX_GRACE_MS);
+			}
 		};
 		const onClose = (code: number | null) => finish(code);
 

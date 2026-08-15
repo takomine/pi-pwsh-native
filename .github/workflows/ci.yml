@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  compatibility:
     name: Node ${{ matrix.node-version }} / Pi ${{ matrix.pi-version }}
     runs-on: windows-latest
     strategy:
@@ -36,5 +36,27 @@ jobs:
           PI_VERSION: ${{ matrix.pi-version }}
       - run: npm run check
       - run: npm run smoke
+
+  security-and-package:
+    name: Security and package validation
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - run: npm audit
-      - run: npm pack --dry-run
+      - name: Verify package contents
+        shell: pwsh
+        run: |
+          $pack = npm pack --dry-run --json | ConvertFrom-Json
+          $paths = @($pack[0].files.path)
+          if ($paths -contains "public/img.png") {
+            throw "public/img.png must not be included in the npm package"
+          }
+          if ($paths -notcontains "src/index.ts") {
+            throw "src/index.ts is missing from the npm package"
+          }

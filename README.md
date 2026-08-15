@@ -50,17 +50,17 @@ Choose `pi-pwsh-native` when you want a small, auditable PowerShell 7 replacemen
 - Node.js 22.19 or newer
 - Pi 0.83.0 or newer (before 1.0)
 
-The initial implementation is developed and tested against:
+The current release is tested against:
 
-- Pi `0.83.0`
-- PowerShell `7.6.4`
+- Pi `0.83.0` and `0.84.2`
+- PowerShell `7.6.5`
 
 ## Installation
 
 Install the pinned npm release:
 
 ```powershell
-pi install npm:pi-pwsh-native@0.1.3
+pi install npm:pi-pwsh-native@0.1.4
 ```
 
 Alternatively, install the public GitHub package directly:
