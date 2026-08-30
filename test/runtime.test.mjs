@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_CONFIG } from "../src/config.ts";
-import { resolvePowerShellRuntime, RuntimeError } from "../src/runtime.ts";
+import { resolvePowerShellRuntime, retryTransientSpawn, RuntimeError } from "../src/runtime.ts";
 
 function config(overrides = {}) {
 	return { ...DEFAULT_CONFIG, ...overrides };
@@ -71,4 +71,59 @@ test("duplicate PATH candidates are probed once case-insensitively", () => {
 	});
 	assert.equal(runtime.version, "7.6.4");
 	assert.equal(probes, 1);
+});
+
+test("retryTransientSpawn retries a failed spawn once and returns the successful result", () => {
+	const results = [
+		{ error: new Error("spawnSync ETIMEDOUT"), status: null },
+		{ error: undefined, status: 0 },
+	];
+	let calls = 0;
+	const failedToSpawn = (result) => Boolean(result.error) || result.status !== 0;
+	const outcome = retryTransientSpawn(
+		() => results[calls++],
+		failedToSpawn,
+	);
+	assert.equal(calls, 2);
+	assert.equal(outcome, results[1]);
+});
+
+test("retryTransientSpawn does not retry a successful spawn", () => {
+	let calls = 0;
+	const outcome = retryTransientSpawn(
+		() => {
+			calls++;
+			return { error: undefined, status: 0 };
+		},
+		(result) => Boolean(result.error) || result.status !== 0,
+	);
+	assert.equal(calls, 1);
+	assert.equal(outcome.status, 0);
+});
+
+test("retryTransientSpawn returns the last result when every attempt fails", () => {
+	let calls = 0;
+	const failure = { error: new Error("ENOENT"), status: null };
+	const outcome = retryTransientSpawn(
+		() => {
+			calls++;
+			return { ...failure, call: calls };
+		},
+		(result) => Boolean(result.error),
+	);
+	assert.equal(calls, 2);
+	assert.equal(outcome.call, 2);
+});
+
+test("retryTransientSpawn leaves deterministic failures unretried when the predicate declines", () => {
+	let calls = 0;
+	const outcome = retryTransientSpawn(
+		() => {
+			calls++;
+			return { error: undefined, status: 0, stdout: "garbage" };
+		},
+		() => false,
+	);
+	assert.equal(calls, 1);
+	assert.equal(outcome.stdout, "garbage");
 });

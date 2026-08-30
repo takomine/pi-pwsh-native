@@ -24,12 +24,39 @@ export class RuntimeError extends Error {
 	}
 }
 
+const TRANSIENT_SPAWN_ATTEMPTS = 2;
+
+/**
+ * Bun — the runtime of pi's compiled pi.exe distribution — intermittently
+ * fails a spawnSync call with an immediate ETIMEDOUT during the busy
+ * session_start window, when several extensions spawn processes at once:
+ * the error surfaces within ~10 ms, far below any timeout budget, and an
+ * immediate retry succeeds. Node is unaffected, so the extra attempt is
+ * free there. Only results that look like a failed spawn are retried;
+ * deterministic outcomes are returned as-is.
+ */
+export function retryTransientSpawn<T>(run: () => T, shouldRetry: (result: T) => boolean): T {
+	let result = run();
+	for (let attempt = 1; attempt < TRANSIENT_SPAWN_ATTEMPTS && shouldRetry(result); attempt++) {
+		result = run();
+	}
+	return result;
+}
+
+function failedToSpawn(result: { error?: Error; status?: number | null }): boolean {
+	return Boolean(result.error) || result.status !== 0;
+}
+
 function defaultFindOnPath(): string[] {
-	const result = spawnSync("where.exe", ["pwsh.exe"], {
-		encoding: "utf8",
-		timeout: 5_000,
-		windowsHide: true,
-	});
+	const result = retryTransientSpawn(
+		() =>
+			spawnSync("where.exe", ["pwsh.exe"], {
+				encoding: "utf8",
+				timeout: 5_000,
+				windowsHide: true,
+			}),
+		failedToSpawn,
+	);
 	if (result.error || result.status !== 0 || !result.stdout) return [];
 	return result.stdout
 		.split(/\r?\n/)
@@ -38,14 +65,14 @@ function defaultFindOnPath(): string[] {
 }
 
 function defaultProbe(path: string): string | null {
-	const result = spawnSync(
-		path,
-		["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", VERSION_PROBE],
-		{
-			encoding: "utf8",
-			timeout: 5_000,
-			windowsHide: true,
-		},
+	const result = retryTransientSpawn(
+		() =>
+			spawnSync(path, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", VERSION_PROBE], {
+				encoding: "utf8",
+				timeout: 5_000,
+				windowsHide: true,
+			}),
+		failedToSpawn,
 	);
 	if (result.error || result.status !== 0) return null;
 	const version = result.stdout.trim();

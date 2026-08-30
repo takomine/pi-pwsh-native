@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented here.
 
+## Unreleased
+
+### Fixed
+
+- Retry the PowerShell discovery spawns once when a spawn fails instantly. Under the Bun runtime of pi's compiled `pi.exe` distribution, `spawnSync` calls made during the busy `session_start` window can fail intermittently with an immediate `ETIMEDOUT` (surfacing within milliseconds, far below the timeout budget); a single retry succeeds. Both discovery spawns (`where.exe` lookup and the version probe) are covered, and Node-based pi installs are unaffected.
+
 ## 0.1.4 — 2026-08-15
 
 ### Fixed
